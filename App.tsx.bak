@@ -1,0 +1,259 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  SafeAreaView,
+  StatusBar,
+  Vibration,
+  TextInput,
+  Modal,
+  Platform,
+  Alert,
+} from 'react-native';
+import * as Location from 'expo-location';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Magnetometer, Accelerometer } from 'expo-sensors';
+import { createAudioPlayer, AudioPlayer } from 'expo-audio';
+import { Ionicons } from '@expo/vector-icons';
+import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+type TabType = 'home' | 'qibla' | 'quran' | 'tasbih' | 'records' | 'settings';
+type PrayerMode = 'congregation_mosque' | 'congregation_house' | 'individual' | 'makeup';
+type LangCode = 'ar' | 'tr' | 'en';
+
+interface PrayerTimesData {
+  Fajr: string;
+  Dhuhr: string;
+  Asr: string;
+  Maghrib: string;
+  Isha: string;
+}
+
+interface Surah {
+  number: number;
+  name: string;
+  englishName: string;
+  numberOfAyahs: number;
+}
+
+interface AyahItem {
+  numberInSurah: number;
+  text: string;
+  tafseer?: string;
+}
+
+interface Reciter {
+  id: string;
+  name: string;
+  serverBase: string;
+}
+
+const RECITERS: Reciter[] = [
+  { id: 'luhaidan', name: 'محمد اللحيدان', serverBase: 'https://server8.mp3quran.net/lhdan' },
+  { id: 'dosari', name: 'ياسر الدوسري', serverBase: 'https://server11.mp3quran.net/yasser' },
+  { id: 'muaiqly', name: 'ماهر المعيقلي', serverBase: 'https://server12.mp3quran.net/maher' },
+  { id: 'abdulbasit', name: 'عبد الباسط عبد الصمد', serverBase: 'https://server7.mp3quran.net/basit' },
+  { id: 'afasy', name: 'مشاري العفاسي', serverBase: 'https://server8.mp3quran.net/afs' },
+];
+
+const SUPPORTED_LANGUAGES: { code: LangCode; name: string }[] = [
+  { code: 'ar', name: 'العربية (Arabic)' },
+  { code: 'tr', name: 'Türkçe (Turkish)' },
+  { code: 'en', name: 'English' },
+];
+
+const UI_TEXT: Record<LangCode, {
+  greeting: string;
+  hasanat: string;
+  prayerTimes: string;
+  mosque: string;
+  house: string;
+  individual: string;
+  makeup: string;
+  duas: string;
+  quran: string;
+  tasbih: string;
+  todayTotal: string;
+  reset: string;
+  records: string;
+  totalHasanat: string;
+  settings: string;
+  personalName: string;
+  adhanTitle: string;
+  language: string;
+  navHome: string;
+  navQibla: string;
+  navQuran: string;
+  navTasbih: string;
+  navRecords: string;
+  navSettings: string;
+}> = {
+  ar: {
+    greeting: 'السلام عليكم يا',
+    hasanat: 'حسنة',
+    prayerTimes: 'مواقيت الصلاة:',
+    mosque: 'جماعة المسجد',
+    house: 'جماعة البيت',
+    individual: 'منفرد',
+    makeup: 'قضاء',
+    duas: 'الأذكار والتحصين اليومي',
+    quran: 'القرآن الكريم',
+    tasbih: 'المسبحة الإلكترونية',
+    todayTotal: 'إجمالي اليوم',
+    reset: 'تصفير',
+    records: 'السجل والإحصائيات',
+    totalHasanat: 'الحسنات الإجمالية',
+    settings: 'الإعدادات',
+    personalName: 'الاسم الشخصي',
+    adhanTitle: 'إشعارات الأذان',
+    language: 'اللغة',
+    navHome: 'الرئيسية',
+    navQibla: 'القبلة',
+    navQuran: 'القرآن',
+    navTasbih: 'المسبحة',
+    navRecords: 'السجل',
+    navSettings: 'الإعدادات',
+  },
+  tr: {
+    greeting: 'Selamun aleyküm',
+    hasanat: 'sevap',
+    prayerTimes: 'Namaz Vakitleri:',
+    mosque: 'Cami Cemaat',
+    house: 'Ev Cemaat',
+    individual: 'Tek başına',
+    makeup: 'Kaza',
+    duas: 'Günlük Zikir ve Korunma',
+    quran: 'Kur’an-ı Kerim',
+    tasbih: 'Dijital Tesbih',
+    todayTotal: 'Bugünkü toplam',
+    reset: 'Sıfırla',
+    records: 'Kayıt ve İstatistik',
+    totalHasanat: 'Toplam Sevap',
+    settings: 'Ayarlar',
+    personalName: 'Kullanıcı Adı',
+    adhanTitle: 'Ezan Bildirimleri',
+    language: 'Dil',
+    navHome: 'Ana Sayfa',
+    navQibla: 'Kıble',
+    navQuran: 'Kur’an',
+    navTasbih: 'Tesbih',
+    navRecords: 'Kayıt',
+    navSettings: 'Ayarlar',
+  },
+  en: {
+    greeting: 'Peace be upon you,',
+    hasanat: 'hasanat',
+    prayerTimes: 'Prayer Times:',
+    mosque: 'Mosque Jamah',
+    house: 'Home Jamah',
+    individual: 'Solo',
+    makeup: 'Qada',
+    duas: 'Daily Adhkar & Protection',
+    quran: 'Holy Quran',
+    tasbih: 'Digital Tasbih',
+    todayTotal: 'Today total',
+    reset: 'Reset',
+    records: 'Records & Stats',
+    totalHasanat: 'Total Hasanat',
+    settings: 'Settings',
+    personalName: 'Display Name',
+    adhanTitle: 'Adhan Alerts',
+    language: 'Language',
+    navHome: 'Home',
+    navQibla: 'Qibla',
+    navQuran: 'Quran',
+    navTasbih: 'Tasbih',
+    navRecords: 'Records',
+    navSettings: 'Settings',
+  },
+};
+
+const TASBIH_OPTIONS = [
+  { id: 1, text: 'سبحان الله', target: 33 },
+  { id: 2, text: 'الحمد لله', target: 33 },
+  { id: 3, text: 'الله أكبر', target: 33 },
+  { id: 4, text: 'أستغفر الله العظيم', target: 100 },
+  { id: 5, text: 'لا إله إلا الله وحده لا شريك له', target: 100 },
+  { id: 6, text: 'اللهم صل على سيدنا محمد', target: 100 },
+  { id: 7, text: 'سبحان الله وبحمده', target: 100 },
+  { id: 8, text: 'لا حول ولا قوة إلا بالله', target: 100 },
+];
+
+const PRAYERS = [
+  { key: 'Fajr', name: 'الفجر' },
+  { key: 'Dhuhr', name: 'الظهر' },
+  { key: 'Asr', name: 'العصر' },
+  { key: 'Maghrib', name: 'المغرب' },
+  { key: 'Isha', name: 'العشاء' },
+];
+
+const DAILY_DUAS = [
+  {
+    id: 1,
+    tag: 'الصباح والمساء',
+    title: 'أذكار الصباح والمساء والتحصين',
+    summary: 'آية الكرسي، الإخلاص، الفلق، الناس (3 مرات)، وأمسينا وأمسى الملك لله / أصبحنا وأصبح الملك لله.',
+  },
+  {
+    id: 2,
+    tag: 'الخروج والمنزل',
+    title: 'دعاء الخروج من المنزل',
+    summary: 'بسم الله، توكلت على الله، ولا حول ولا قوة إلا بالله، اللهم إني أعوذ بك أن أضل أو أُضل.',
+  },
+  {
+    id: 3,
+    tag: 'تفريج الكرب',
+    title: 'أدعية التحصين وتفريج الهم',
+    summary: 'اللهم إني أعوذ بك من الهم والحزن والعجز والكسل والجبن والبخل وضلع الدين وقهر الرجال.',
+  },
+  {
+    id: 4,
+    tag: 'النوم',
+    title: 'أذكار ما قبل النوم',
+    summary: 'باسمك اللهم أموت وأحيا، سبحان الله (33)، الحمد لله (33)، الله أكبر (34).',
+  },
+  {
+    id: 5,
+    tag: 'الاستغفار',
+    title: 'سيد الاستغفار',
+    summary: 'اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت.',
+  },
+];
+
+const getTodayKey = () => new Date().toISOString().slice(0, 10);
+
+const getPrayerRewards = () => ({
+  congregation_mosque: 4,
+  congregation_house: 2,
+  individual: 2,
+  makeup: 1,
+});
+
+const parseTimeHHMM = (raw: string | undefined): { hour: number; minute: number } | null => {
+  if (!raw) return null;
+  const match = raw.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (Number.isNaN(hour) || Number.isNaN(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return null;
+  }
+  return { hour, minute };
+};
+
+const normalizeAngle = (angle: number) => ((angle % 360) + 360) % 360;

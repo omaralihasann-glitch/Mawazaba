@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "مواظبة",
+    "slug": "mowazaba",
+    "version": "1.0.0",
+    "android": {
+      "package": "com.omaralii1212.mowazaba"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "buildToolsVersion": "36.0.0",
+            "enableProguardInReleaseBuilds": false,
+            "enableMinifyInReleaseBuilds": false
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "76377794-3b10-4037-919b-b02181887260"
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+
+import React, { useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import * as Location from 'expo-location';
+
+const CITIES = [
+  { name: 'Istanbul', lat: 41.0082, lon: 28.9784 },
+  { name: 'Riyadh', lat: 24.7136, lon: 46.6753 }
+];
+
+export default function PrayerApp() {
+  const [timings, setTimings] = useState<Record<string, string>({});
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch('https://api.aladhan.com/v1/timings?' +
+      'latitude=' + CITIES[0].lat + '&longitude=' + CITIES[0].lon + '&method=13')
+      .then(r => r.json())
+      .then(d => { setTimings(d?.data?.timings || {}); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  return (
+    <View style={styles.container}>
+      {loading ? <ActivityIndicator size="large" /> : (
+        ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map(k => (
+          <View key={k} style={styles.row}>
+            <Text>{k}</Text>
+            <Text>{timings[k] || '--:--'}</Text>
+          </View>
+        ))
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#0b1120', justifyContent: 'center', padding: 20 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', padding: 15, backgroundColor: '#111827', marginVertical: 6, borderRadius: 10 }
+});
